@@ -128,6 +128,11 @@ jobs:
           inlineScript: |
             set -euo pipefail
 
+            # azure/cli omits empty environment variables from its container.
+            ASSET_EXTS="${ASSET_EXTS:-}"
+            ASSET_DIRS="${ASSET_DIRS:-}"
+            ASSET_FILES="${ASSET_FILES:-}"
+
             AUTH_ARGS=()
             case "${AUTH_MODE}" in
               oidc)
