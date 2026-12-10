@@ -5,7 +5,9 @@
 # What is deleted: for each image, every package version whose tags are
 # ONLY `pr-<number>` and/or `sha-<sha>` tags — i.e. PR builds. Main-branch
 # builds always carry a semver-rc tag as well, so they are never matched;
-# release tags (`vX.Y.Z`, `latest`) likewise. A version is also only
+# release tags (`vX.Y.Z`, `latest`) likewise. If deletion would remove the
+# package's last tagged version, GHCR rejects it and that one version is
+# retained until another tagged version exists. A version is also only
 # considered if it carries `pr-<number>` for THIS PR or a `sha-<sha>` of
 # one of this PR's commits, so one PR's cleanup never touches another's.
 #
@@ -103,14 +105,21 @@ jobs:
                 [[ "${t}" =~ ^(pr-[0-9]+|sha-[0-9a-f]{40})$ ]] || only_pr=false
               done
               if [[ "${mine}" == true && "${only_pr}" == true ]]; then
-                echo "  will delete version ${id} [${tags}]"; to_delete+=("${id}")
+                echo "  deletion candidate version ${id} [${tags}]"; to_delete+=("${id}")
               elif [[ "${mine}" == true ]]; then
                 echo "  keep version ${id} [${tags}] — also tagged for a non-PR build"
               fi
             done <"${listing}"
             for id in "${to_delete[@]}"; do
-              gh api -X DELETE "${base}/versions/${id}" >/dev/null
-              deleted=$((deleted+1))
+              if output="$(gh api -X DELETE "${base}/versions/${id}" 2>&1)"; then
+                echo "  deleted version ${id}"
+                deleted=$((deleted+1))
+              elif grep -q 'last tagged version' <<<"${output}"; then
+                echo "  keep version ${id} — GHCR requires at least one tagged package version"
+              else
+                echo "${output}" >&2
+                exit 1
+              fi
             done
           done <<< "${IMAGE_NAMES}"
           echo "deleted ${deleted} version(s)"
